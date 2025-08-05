@@ -29,7 +29,7 @@ class PullContributorStatistics extends Command
     public function handle()
     {
         $token = $this->option('token') ?: env('GITHUB_TOKEN');
-        $org = $this->option('org');
+        $org = $this->option('org') ?? 'tvi-inc';
 
         if (!$token) {
             $this->error('GitHub token is required. Set GITHUB_TOKEN environment variable or use --token option.');
@@ -107,6 +107,10 @@ class PullContributorStatistics extends Command
 
             // Process each contributor
             foreach ($contributors as $contributor) {
+                if (!is_array($contributor) || !isset($contributor['author'])) {
+                    $this->warn("Invalid contributor data format for repository: {$repoName}");
+                    continue;
+                }
                 $this->processContributor($repoName, $contributor);
             }
 
@@ -119,8 +123,10 @@ class PullContributorStatistics extends Command
     /**
      * Get contributor statistics for a repository
      */
-    private function getContributorStatistics(string $token, string $org, string $repoName): array
+    private function getContributorStatistics(string $token, string $org, string $repoName, int $retryCount = 0): array
     {
+        $maxRetries = 3;
+        
         $response = Http::withHeaders([
             'Authorization' => 'Bearer ' . $token,
             'Accept' => 'application/vnd.github+json',
@@ -129,15 +135,29 @@ class PullContributorStatistics extends Command
 
         if ($response->status() === 202) {
             // Data is being generated, wait and retry
-            sleep(2);
-            return $this->getContributorStatistics($token, $org, $repoName);
+            if ($retryCount < $maxRetries) {
+                $this->info("Waiting for statistics to be generated for {$repoName} (attempt " . ($retryCount + 1) . "/{$maxRetries})");
+                sleep(2);
+                return $this->getContributorStatistics($token, $org, $repoName, $retryCount + 1);
+            } else {
+                $this->warn("Max retries reached for {$repoName}, skipping...");
+                return [];
+            }
         }
 
         if (!$response->successful()) {
             throw new \Exception("Failed to fetch contributor statistics for {$repoName}: " . $response->body());
         }
 
-        return $response->json();
+        $data = $response->json();
+        
+        // Handle null or empty responses
+        if ($data === null || !is_array($data)) {
+            $this->warn("No contributor statistics available for repository: {$repoName}");
+            return [];
+        }
+
+        return $data;
     }
 
     /**
@@ -145,24 +165,40 @@ class PullContributorStatistics extends Command
      */
     private function processContributor(string $repoName, array $contributorData): void
     {
+        // Validate contributor data structure
+        if (!isset($contributorData['author']) || !is_array($contributorData['author'])) {
+            $this->warn("Invalid contributor data structure for repository: {$repoName}");
+            return;
+        }
+
         $author = $contributorData['author'];
         $contributor = $author['login'] ?? 'unknown';
-        $totalCommits = $contributorData['total'] ?? 0;
+        
+        // Skip dependabot[bot] and other bots
+        if ($contributor === 'dependabot[bot]' || str_ends_with($contributor, '[bot]')) {
+            return;
+        }
 
         $totalAdditions = 0;
         $totalDeletions = 0;
+        $totalCommits = 0;
 
-        // Calculate totals from weekly data (last 12 months)
+        // Calculate totals from weekly data (last 12 months only)
         $weeks = $contributorData['weeks'] ?? [];
         $twelveMonthsAgo = time() - (12 * 30 * 24 * 60 * 60); // 12 months ago
 
         foreach ($weeks as $week) {
+            if (!is_array($week)) {
+                continue;
+            }
+            
             $weekTimestamp = $week['w'] ?? 0;
             
             // Only include data from the last 12 months
             if ($weekTimestamp >= $twelveMonthsAgo) {
                 $totalAdditions += $week['a'] ?? 0;
                 $totalDeletions += $week['d'] ?? 0;
+                $totalCommits += $week['c'] ?? 0; // 'c' is the commit count for the week
             }
         }
 
