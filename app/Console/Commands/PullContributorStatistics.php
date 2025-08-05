@@ -125,7 +125,7 @@ class PullContributorStatistics extends Command
      */
     private function getContributorStatistics(string $token, string $org, string $repoName, int $retryCount = 0): array
     {
-        $maxRetries = 3;
+        $maxRetries = 5;
         
         $response = Http::withHeaders([
             'Authorization' => 'Bearer ' . $token,
@@ -134,26 +134,37 @@ class PullContributorStatistics extends Command
         ])->get("https://api.github.com/repos/{$org}/{$repoName}/stats/contributors");
 
         if ($response->status() === 202) {
-            // Data is being generated, wait and retry
+            // Data is being generated, wait and retry with exponential backoff
             if ($retryCount < $maxRetries) {
-                $this->info("Waiting for statistics to be generated for {$repoName} (attempt " . ($retryCount + 1) . "/{$maxRetries})");
-                sleep(2);
+                $waitTime = pow(2, $retryCount) * 5; // 5s, 10s, 20s
+                $this->info("Waiting for statistics to be generated for {$repoName} (attempt " . ($retryCount + 1) . "/{$maxRetries}, waiting {$waitTime}s)");
+                Log::info("GitHub API 202 status for {$repoName} - attempt " . ($retryCount + 1) . "/{$maxRetries}, waiting {$waitTime}s");
+                sleep($waitTime);
                 return $this->getContributorStatistics($token, $org, $repoName, $retryCount + 1);
             } else {
                 $this->warn("Max retries reached for {$repoName}, skipping...");
+                Log::warning("Max retries reached for {$repoName} - GitHub API still returning 202 status");
                 return [];
             }
         }
 
         if (!$response->successful()) {
-            throw new \Exception("Failed to fetch contributor statistics for {$repoName}: " . $response->body());
+            $errorBody = $response->body();
+            $statusCode = $response->status();
+            $this->warn("Failed to fetch contributor statistics for {$repoName}. Status: {$statusCode}, Response: {$errorBody}");
+            Log::warning("GitHub API error for {$repoName}: Status {$statusCode}, Response: {$errorBody}");
+            return [];
         }
 
         $data = $response->json();
         
+        // Log the response for debugging
+        Log::info("GitHub API response for {$repoName}: " . json_encode($data));
+        
         // Handle null or empty responses
         if ($data === null || !is_array($data)) {
-            $this->warn("No contributor statistics available for repository: {$repoName}");
+            $this->warn("No contributor statistics available for repository: {$repoName} - Response was null or not an array");
+            Log::warning("No contributor statistics for {$repoName} - Response was null or not an array");
             return [];
         }
 

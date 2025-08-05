@@ -135,6 +135,25 @@ php artisan app:view-contributor-statistics --contributor=username
 php artisan app:view-contributor-statistics --limit=50
 ```
 
+### Performance Report
+
+Generate a performance report with individual scores and performance indices:
+
+```bash
+# Generate performance report (table format)
+php artisan app:generate-performance-report
+
+# Generate as JSON
+php artisan app:generate-performance-report --format=json
+
+# Generate as CSV
+php artisan app:generate-performance-report --format=csv
+```
+
+The performance report calculates:
+- **Individual Score**: `(commits × 1.0) + (additions × 0.05) + (deletions × 0.1)`
+- **Performance Index**: `(individual_score ÷ team_max_score) × 100`
+
 ## Database Schema
 
 The `contributor_statistics` table contains:
