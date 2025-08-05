@@ -51,19 +51,21 @@ class GeneratePerformanceReport extends Command
             }
             
             if (!isset($contributorData[$contributor])) {
-                $contributorData[$contributor] = [
-                    'contributor' => $contributor,
-                    'total_commits' => 0,
-                    'total_additions' => 0,
-                    'total_deletions' => 0,
-                    'repositories' => []
-                ];
-            }
-            
-            $contributorData[$contributor]['total_commits'] += $stat->commits;
-            $contributorData[$contributor]['total_additions'] += $stat->additions;
-            $contributorData[$contributor]['total_deletions'] += $stat->deletions;
-            $contributorData[$contributor]['repositories'][] = $stat->repository;
+                            $contributorData[$contributor] = [
+                'contributor' => $contributor,
+                'total_commits' => 0,
+                'total_additions' => 0,
+                'total_deletions' => 0,
+                'total_merged_prs' => 0,
+                'repositories' => []
+            ];
+        }
+        
+        $contributorData[$contributor]['total_commits'] += $stat->commits;
+        $contributorData[$contributor]['total_additions'] += $stat->additions;
+        $contributorData[$contributor]['total_deletions'] += $stat->deletions;
+        $contributorData[$contributor]['total_merged_prs'] += $stat->merged_prs;
+        $contributorData[$contributor]['repositories'][] = $stat->repository;
         }
 
         // Calculate individual scores
@@ -74,13 +76,15 @@ class GeneratePerformanceReport extends Command
             // Calculate individual score
             $individualScore = ($data['total_commits'] * 1.0) + 
                              ($data['total_additions'] * 0.05) + 
-                             ($data['total_deletions'] * 0.1);
+                             ($data['total_deletions'] * 0.1) +
+                             ($data['total_merged_prs'] * 2.0); // Weight merged PRs heavily
 
             $performanceData[] = [
                 'contributor' => $contributor,
                 'commits' => $data['total_commits'],
                 'additions' => $data['total_additions'],
                 'deletions' => $data['total_deletions'],
+                'merged_prs' => $data['total_merged_prs'],
                 'individual_score' => round($individualScore, 2),
                 'repositories' => count(array_unique($data['repositories']))
             ];
@@ -135,6 +139,7 @@ class GeneratePerformanceReport extends Command
             'Commits',
             'Additions',
             'Deletions',
+            'Merged PRs',
             'Individual Score',
             'Performance Index',
             'Repositories'
@@ -148,6 +153,7 @@ class GeneratePerformanceReport extends Command
                 number_format($data['commits']),
                 number_format($data['additions']),
                 number_format($data['deletions']),
+                number_format($data['merged_prs']),
                 number_format($data['individual_score'], 2),
                 $data['performance_index'] . '%',
                 $data['repositories']

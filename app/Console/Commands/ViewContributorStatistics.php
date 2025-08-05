@@ -52,7 +52,7 @@ class ViewContributorStatistics extends Command
         $this->info("Found " . $statistics->count() . " records:");
         $this->newLine();
 
-        $headers = ['Repository', 'Contributor', 'Commits', 'Additions', 'Deletions', 'Total Changes', 'Last Updated'];
+        $headers = ['Repository', 'Contributor', 'Commits', 'Additions', 'Deletions', 'Total Changes', 'Merged PRs', 'Last Updated'];
         $rows = [];
 
         foreach ($statistics as $stat) {
@@ -63,6 +63,7 @@ class ViewContributorStatistics extends Command
                 number_format($stat->additions),
                 number_format($stat->deletions),
                 number_format($stat->total_changes),
+                $stat->merged_prs,
                 $stat->last_updated->format('Y-m-d H:i:s')
             ];
         }

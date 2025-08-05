@@ -18,6 +18,7 @@ class ContributorStatistic extends Model
         'additions',
         'deletions',
         'total_changes',
+        'merged_prs',
         'last_updated'
     ];
 

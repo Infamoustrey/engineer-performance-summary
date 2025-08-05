@@ -28,6 +28,7 @@ class PullContributorStatistics extends Command
      */
     public function handle()
     {
+        ini_set('memory_limit', -1);
         $token = $this->option('token') ?: env('GITHUB_TOKEN');
         $org = $this->option('org') ?? 'tvi-inc';
 
@@ -75,17 +76,32 @@ class PullContributorStatistics extends Command
      */
     private function getOrganizationRepositories(string $token, string $org): array
     {
-        $response = Http::withHeaders([
-            'Authorization' => 'Bearer ' . $token,
-            'Accept' => 'application/vnd.github+json',
-            'X-GitHub-Api-Version' => '2022-11-28'
-        ])->get("https://api.github.com/orgs/{$org}/repos");
+        $allRepositories = [];
+        $page = 1;
+        $perPage = 100;
 
-        if (!$response->successful()) {
-            throw new \Exception("Failed to fetch repositories: " . $response->body());
-        }
+        do {
+            $response = Http::withHeaders([
+                'Authorization' => 'Bearer ' . $token,
+                'Accept' => 'application/vnd.github+json',
+                'X-GitHub-Api-Version' => '2022-11-28'
+            ])->get("https://api.github.com/orgs/{$org}/repos", [
+                'page' => $page,
+                'per_page' => $perPage
+            ]);
 
-        return $response->json();
+            if (!$response->successful()) {
+                throw new \Exception("Failed to fetch repositories: " . $response->body());
+            }
+
+            $repositories = $response->json();
+            $allRepositories = array_merge($allRepositories, $repositories);
+
+            // Check if there are more pages
+            $page++;
+        } while (count($repositories) === $perPage);
+
+        return $allRepositories;
     }
 
     /**
@@ -215,6 +231,9 @@ class PullContributorStatistics extends Command
 
         $totalChanges = $totalAdditions + $totalDeletions;
 
+        // Get merged PRs count for this contributor in this repository
+        $mergedPRs = $this->getMergedPRsCount($this->option('token') ?: env('GITHUB_TOKEN'), $this->option('org') ?? 'tvi-inc', $repoName, $contributor);
+
         // Store in database
         ContributorStatistic::create([
             'repository' => $repoName,
@@ -223,7 +242,67 @@ class PullContributorStatistics extends Command
             'additions' => $totalAdditions,
             'deletions' => $totalDeletions,
             'total_changes' => $totalChanges,
+            'merged_prs' => $mergedPRs,
             'last_updated' => now(),
         ]);
+    }
+
+    /**
+     * Get merged pull requests count for a contributor in a repository
+     */
+    private function getMergedPRsCount(string $token, string $org, string $repoName, string $contributor): int
+    {
+        try {
+            $twelveMonthsAgo = date('Y-m-d', strtotime('-12 months'));
+            $allPullRequests = [];
+            $page = 1;
+            $perPage = 100;
+
+            do {
+                $response = Http::withHeaders([
+                    'Authorization' => 'Bearer ' . $token,
+                    'Accept' => 'application/vnd.github+json',
+                    'X-GitHub-Api-Version' => '2022-11-28'
+                ])->get("https://api.github.com/repos/{$org}/{$repoName}/pulls", [
+                    'state' => 'closed',
+                    'sort' => 'updated',
+                    'direction' => 'desc',
+                    'per_page' => $perPage,
+                    'page' => $page
+                ]);
+
+                if (!$response->successful()) {
+                    $this->warn("Failed to fetch PRs for {$repoName}: " . $response->status());
+                    return 0;
+                }
+
+                $pullRequests = $response->json();
+                $allPullRequests = array_merge($allPullRequests, $pullRequests);
+
+                // Check if there are more pages
+                $page++;
+            } while (count($pullRequests) === $perPage);
+
+            $mergedCount = 0;
+
+            foreach ($allPullRequests as $pr) {
+                // Check if PR is merged and by the specific contributor
+                if ($pr['merged_at'] !== null && $pr['user']['login'] === $contributor) {
+                    $mergedAt = new \DateTime($pr['merged_at']);
+                    $twelveMonthsAgoDate = new \DateTime($twelveMonthsAgo);
+                    
+                    // Only count PRs merged in the last 12 months
+                    if ($mergedAt >= $twelveMonthsAgoDate) {
+                        $mergedCount++;
+                    }
+                }
+            }
+
+            return $mergedCount;
+
+        } catch (\Exception $e) {
+            $this->warn("Error getting merged PRs for {$contributor} in {$repoName}: " . $e->getMessage());
+            return 0;
+        }
     }
 }

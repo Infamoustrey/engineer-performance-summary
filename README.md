@@ -150,9 +150,34 @@ php artisan app:generate-performance-report --format=json
 php artisan app:generate-performance-report --format=csv
 ```
 
-The performance report calculates:
-- **Individual Score**: `(commits × 1.0) + (additions × 0.05) + (deletions × 0.1)`
-- **Performance Index**: `(individual_score ÷ team_max_score) × 100`
+## Performance Formula
+
+The performance report uses a weighted formula to calculate each contributor's individual score:
+
+```
+Individual Score = (Commits × 1.0) + (Additions × 0.05) + (Deletions × 0.1) + (Merged PRs × 2.0)
+```
+
+### Weight Breakdown
+- **Commits**: `1.0` - Base unit of contribution
+- **Additions**: `0.05` - Lines of code added (moderate weight)
+- **Deletions**: `0.1` - Lines of code removed (slightly higher weight)
+- **Merged PRs**: `2.0` - **Heavily weighted** for completed work
+
+### Performance Index
+Each contributor's performance is compared to the team's top performer:
+
+```
+Performance Index = (Individual Score ÷ Team Max Score) × 100
+```
+
+This gives a percentage showing relative performance within the team.
+
+### Formula Rationale
+- **Merged PRs get highest weight** because they represent completed, reviewed work
+- **Deletions weighted higher than additions** because removing code often requires more careful consideration
+- **Commits provide baseline** for overall activity level
+- **Performance index** normalizes scores across the team for fair comparison
 
 ## Database Schema
 
